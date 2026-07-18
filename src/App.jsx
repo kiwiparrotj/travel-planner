@@ -357,6 +357,13 @@ const SUGGEST_SYSTEM = `你是專業旅遊規劃顧問。使用者會給你目�
 3. 值得加入的行程或替代方案
 回答簡潔具體，不要重複列出使用者已經寫的內容。`;
 
+function toLocalDateStr(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function dayList(start, end) {
   if (!start || !end) return [];
   const out = [];
@@ -364,7 +371,7 @@ function dayList(start, end) {
   const last = new Date(end + "T00:00:00");
   if (isNaN(cur) || isNaN(last) || cur > last) return [];
   while (cur <= last) {
-    out.push(cur.toISOString().slice(0, 10));
+    out.push(toLocalDateStr(cur));
     cur.setDate(cur.getDate() + 1);
   }
   return out;
@@ -1176,6 +1183,13 @@ function ItineraryTab({ days, setDays, selectedDayId, setSelectedDayId }) {
   const [editingId, setEditingId] = useState(null);
   const [view, setView] = useState("list");
   const day = days.find((d) => d.id === selectedDayId);
+  const formRef = useRef(null);
+
+  useEffect(() => {
+    if ((adding || editingId) && formRef.current) {
+      formRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [adding, editingId]);
 
   const updateDay = (patch) => setDays(days.map((d) => (d.id === selectedDayId ? { ...d, ...patch } : d)));
 
@@ -1259,11 +1273,13 @@ function ItineraryTab({ days, setDays, selectedDayId, setSelectedDayId }) {
           )}
 
           {(adding || editingId) ? (
-            <ItemForm
-              initial={editingId ? day.items.find((i) => i.id === editingId) : null}
-              onCancel={() => { setAdding(false); setEditingId(null); }}
-              onSave={upsertItem}
-            />
+            <div ref={formRef}>
+              <ItemForm
+                initial={editingId ? day.items.find((i) => i.id === editingId) : null}
+                onCancel={() => { setAdding(false); setEditingId(null); }}
+                onSave={upsertItem}
+              />
+            </div>
           ) : (
             <Btn onClick={() => setAdding(true)} style={{ marginTop: 4, width: "100%", justifyContent: "center" }}>
               <Plus size={15} /> 新增一站
@@ -1276,6 +1292,7 @@ function ItineraryTab({ days, setDays, selectedDayId, setSelectedDayId }) {
 }
 
 function RouteLine({ items, onEdit, onDelete, editable, checked, onToggleCheck }) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   return (
     <div style={{ position: "relative", paddingLeft: 6 }}>
       <div style={{ position: "absolute", left: 21, top: 10, bottom: 10, width: 2, background: `repeating-linear-gradient(${C.line}, ${C.line} 4px, transparent 4px, transparent 8px)` }} />
@@ -1302,6 +1319,16 @@ function RouteLine({ items, onEdit, onDelete, editable, checked, onToggleCheck }
                   <span style={{ fontSize: 10.5, fontFamily: FONT_MONO, color: meta.color, border: `1px solid ${meta.color}`, borderRadius: 5, padding: "1px 5px" }}>
                     {meta.label}
                   </span>
+                  {editable && (
+                    <span style={{ marginLeft: "auto", display: "flex", gap: 10 }}>
+                      <button onClick={() => onEdit(item.id)} title="編輯" style={{ background: "none", border: "none", cursor: "pointer", color: C.inkSoft, display: "flex", padding: 2 }}>
+                        <Edit2 size={13} />
+                      </button>
+                      <button onClick={() => setConfirmDeleteId(item.id)} title="刪除" style={{ background: "none", border: "none", cursor: "pointer", color: C.coral, display: "flex", padding: 2 }}>
+                        <Trash2 size={13} />
+                      </button>
+                    </span>
+                  )}
                 </div>
                 <div style={{
                   fontSize: 15, fontWeight: 600, marginTop: 3, color: C.ink,
@@ -1346,16 +1373,13 @@ function RouteLine({ items, onEdit, onDelete, editable, checked, onToggleCheck }
                   );
                 })()}
                 {item.cost ? (
-                  <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: C.amber, marginTop: 4 }}>${Number(item.cost).toLocaleString()}</div>
+                  <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: C.amber, marginTop: 4 }}>{item.currency || "JPY"} {Number(item.cost).toLocaleString()}</div>
                 ) : null}
-                {editable && (
-                  <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
-                    <button onClick={() => onEdit(item.id)} style={{ background: "none", border: "none", cursor: "pointer", color: C.inkSoft, fontSize: 11.5, display: "flex", alignItems: "center", gap: 3, padding: 0 }}>
-                      <Edit2 size={11} /> 編輯
-                    </button>
-                    <button onClick={() => onDelete(item.id)} style={{ background: "none", border: "none", cursor: "pointer", color: C.coral, fontSize: 11.5, display: "flex", alignItems: "center", gap: 3, padding: 0 }}>
-                      <Trash2 size={11} /> 刪除
-                    </button>
+                {editable && confirmDeleteId === item.id && (
+                  <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, background: "#FBEAE6", border: `1px solid ${C.coral}`, borderRadius: 8, padding: "6px 9px" }}>
+                    <span style={{ fontSize: 11.5, color: C.coral, fontWeight: 600 }}>確定要刪除這一站？此動作無法復原</span>
+                    <button onClick={() => { onDelete(item.id); setConfirmDeleteId(null); }} style={{ background: C.coral, border: "none", borderRadius: 6, color: "#fff", fontSize: 11, fontWeight: 600, padding: "3px 8px", cursor: "pointer" }}>確定刪除</button>
+                    <button onClick={() => setConfirmDeleteId(null)} style={{ background: "none", border: `1px solid ${C.inkSoft}`, borderRadius: 6, color: C.inkSoft, fontSize: 11, padding: "3px 8px", cursor: "pointer" }}>取消</button>
                   </div>
                 )}
               </div>
@@ -1613,7 +1637,7 @@ function TripMap({ days, onClose }) {
 function ItemForm({ initial, onCancel, onSave }) {
   const [f, setF] = useState(initial || {
     id: uid(), time: "", endTime: "", type: "景點", title: "", location: "", note: "",
-    cost: "", transitMode: "步行", transitMinutes: "", isTrail: false,
+    cost: "", currency: "JPY", transitMode: "步行", transitMinutes: "", isTrail: false,
     trailDistance: "", trailElevation: "", trailDuration: "",
     bookingStatus: "免訂", bookingDeadline: "", bookingLink: "", photo: "",
   });
@@ -1684,7 +1708,14 @@ function ItemForm({ initial, onCancel, onSave }) {
       )}
 
       <Field label="票務／預訂 或 備註"><TextArea value={f.note} onChange={set("note")} placeholder="訂位代碼、注意事項、行前提醒…" /></Field>
-      <Field label="花費（此項）"><TextInput type="number" value={f.cost} onChange={set("cost")} placeholder="0" /></Field>
+      <Field label="花費（此項）">
+        <div style={{ display: "flex", gap: 8 }}>
+          <TextInput type="number" value={f.cost} onChange={set("cost")} placeholder="0" style={{ flex: 1 }} />
+          <select value={f.currency || "JPY"} onChange={set("currency")} style={{ ...inputStyle, width: 84 }}>
+            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+      </Field>
 
       <Field label="前往下一站">
         <div style={{ display: "flex", gap: 8 }}>
@@ -1856,22 +1887,30 @@ function CurrencyConverter() {
    預算
 --------------------------------------------------------- */
 function BudgetTab({ days, budgetItems, setBudgetItems }) {
-  const [form, setForm] = useState({ category: "", planned: "", actual: "" });
+  const [form, setForm] = useState({ category: "", planned: "", actual: "", currency: "JPY" });
 
   const byType = {};
+  const byTypeCurrency = {};
+  const totalsByCurrency = {};
   days.forEach((d) => d.items.forEach((it) => {
     if (!it.cost) return;
+    const cur = it.currency || "JPY";
     byType[it.type] = (byType[it.type] || 0) + Number(it.cost);
+    byTypeCurrency[it.type] = cur; // last-seen currency label for that type row (display only)
+    totalsByCurrency[cur] = (totalsByCurrency[cur] || 0) + Number(it.cost);
   }));
-  const itineraryTotal = Object.values(byType).reduce((a, b) => a + b, 0);
+  budgetItems.forEach((b) => {
+    const cur = b.currency || "JPY";
+    totalsByCurrency[cur] = (totalsByCurrency[cur] || 0) + (Number(b.actual || b.planned) || 0);
+  });
   const manualPlanned = budgetItems.reduce((s, b) => s + (Number(b.planned) || 0), 0);
   const manualActual = budgetItems.reduce((s, b) => s + (Number(b.actual) || 0), 0);
-  const grandTotal = itineraryTotal + manualActual;
+  const currencyList = Object.keys(totalsByCurrency);
 
   const addManual = () => {
     if (!form.category.trim()) return;
     setBudgetItems([...budgetItems, { id: uid(), ...form }]);
-    setForm({ category: "", planned: "", actual: "" });
+    setForm({ category: "", planned: "", actual: "", currency: "JPY" });
   };
   const del = (id) => setBudgetItems(budgetItems.filter((b) => b.id !== id));
 
@@ -1879,10 +1918,18 @@ function BudgetTab({ days, budgetItems, setBudgetItems }) {
     <div>
       <SectionTitle icon={PiggyBank}>預算</SectionTitle>
       <Card style={{ marginBottom: 14 }}>
-        <div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 600, color: C.trailDeep }}>
-          ${grandTotal.toLocaleString()}
+        {currencyList.length === 0 ? (
+          <div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 600, color: C.trailDeep }}>0</div>
+        ) : (
+          currencyList.map((cur) => (
+            <div key={cur} style={{ fontFamily: FONT_MONO, fontSize: 22, fontWeight: 600, color: C.trailDeep }}>
+              {cur} {totalsByCurrency[cur].toLocaleString()}
+            </div>
+          ))
+        )}
+        <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 4 }}>
+          目前累計花費，依幣別分開列出（來自行程 + 額外項目）{currencyList.length > 1 ? "，不同幣別不會自動加總，可用下面的匯率換算工具估算" : ""}
         </div>
-        <div style={{ fontSize: 12, color: C.inkSoft }}>目前累計花費（來自行程 + 額外項目）</div>
       </Card>
 
       <CurrencyConverter />
@@ -1896,7 +1943,7 @@ function BudgetTab({ days, budgetItems, setBudgetItems }) {
               return (
                 <div key={type} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 13.5 }}>
                   <span style={{ color: meta.color, fontWeight: 600 }}>{meta.label}</span>
-                  <span style={{ fontFamily: FONT_MONO }}>${amt.toLocaleString()}</span>
+                  <span style={{ fontFamily: FONT_MONO }}>{byTypeCurrency[type]} {amt.toLocaleString()}</span>
                 </div>
               );
             })}
@@ -1907,8 +1954,11 @@ function BudgetTab({ days, budgetItems, setBudgetItems }) {
       <SectionTitle icon={Wallet}>額外項目（機票／保險／簽證等）</SectionTitle>      <Card style={{ marginBottom: 14 }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
           <TextInput placeholder="項目" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-          <TextInput style={{ width: 90 }} type="number" placeholder="預算" value={form.planned} onChange={(e) => setForm({ ...form, planned: e.target.value })} />
-          <TextInput style={{ width: 90 }} type="number" placeholder="實付" value={form.actual} onChange={(e) => setForm({ ...form, actual: e.target.value })} />
+          <TextInput style={{ width: 74 }} type="number" placeholder="預算" value={form.planned} onChange={(e) => setForm({ ...form, planned: e.target.value })} />
+          <TextInput style={{ width: 74 }} type="number" placeholder="實付" value={form.actual} onChange={(e) => setForm({ ...form, actual: e.target.value })} />
+          <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} style={{ ...inputStyle, width: 78 }}>
+            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
         </div>
         <Btn onClick={addManual} kind="ghost" style={{ marginTop: 8 }}><Plus size={13} /> 加入項目</Btn>
       </Card>
@@ -1918,8 +1968,8 @@ function BudgetTab({ days, budgetItems, setBudgetItems }) {
         return (
           <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", borderBottom: `1px solid ${C.line}` }}>
             <span style={{ flex: 1, fontSize: 13.5 }}>{b.category}</span>
-            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: C.inkSoft }}>預算 ${Number(b.planned || 0).toLocaleString()}</span>
-            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: over ? C.coral : C.trail, fontWeight: 600 }}>實付 ${Number(b.actual || 0).toLocaleString()}</span>
+            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: C.inkSoft }}>預算 {b.currency || "JPY"} {Number(b.planned || 0).toLocaleString()}</span>
+            <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: over ? C.coral : C.trail, fontWeight: 600 }}>實付 {b.currency || "JPY"} {Number(b.actual || 0).toLocaleString()}</span>
             <button onClick={() => del(b.id)} style={{ background: "none", border: "none", cursor: "pointer", color: C.inkSoft }}><X size={14} /></button>
           </div>
         );
